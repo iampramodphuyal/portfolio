@@ -6,6 +6,7 @@ export type BotInputs = {
   hasWindowChrome: boolean;
   plugins: number;
   outerSize: [number, number];
+  touchPoints: number;
   languages: number;
   notificationMismatch: boolean | null;
 };
@@ -31,7 +32,10 @@ function majorOf(ua: string): string | null {
 export function botVerdict(i: BotInputs): Verdict {
   // Weak tells misfire outside desktop Chromium (Firefox/Safari never have
   // window.chrome, mobile reports 0 plugins, iPadOS claims to be a Mac).
-  const desktopChromium = /Chrome\//.test(i.userAgent) && !/Mobile|Android/.test(i.userAgent);
+  // Touch rules out Android Chrome's "Desktop site" mode, whose UA drops the
+  // Mobile/Android tokens; touchscreen laptops just skip the weak tells.
+  const desktopChromium =
+    /Chrome\//.test(i.userAgent) && !/Mobile|Android/.test(i.userAgent) && i.touchPoints === 0;
   const weak = (fired: boolean | null) => state(desktopChromium ? fired : null);
 
   const brandMajor =

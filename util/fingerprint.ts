@@ -159,9 +159,9 @@ async function audioProbe(): Promise<Probe<string>> {
   const first = await readAsync(audioRender);
   if (first.status !== "ok") return first;
   const second = await readAsync(audioRender);
-  return second.status === "ok" && second.value === first.value
-    ? first
-    : { status: "noised", value: first.value };
+  // A slow or failed re-render says nothing about noise.
+  if (second.status !== "ok") return first;
+  return second.value === first.value ? first : { status: "noised", value: first.value };
 }
 
 // measureText on one canvas, no DOM nodes: no layout per font.
@@ -317,9 +317,17 @@ export async function collectReceipt(): Promise<Collected> {
     const [group, key] = path.split(".");
     return receipt[group]?.[key];
   };
+  // Patch-level browser and OS versions change on silent auto-updates, so
+  // they're shown but kept out of the ID (Chrome freezes them in its UA for
+  // the same reason).
+  const stable = (k: string, v: unknown) => {
+    if (k !== "browser.uaHighEntropy" || typeof v !== "object" || v === null) return v;
+    const { fullVersionList: _f, platformVersion: _p, ...rest } = v as Record<string, unknown>;
+    return rest;
+  };
   const idValues = ID_KEYS.flatMap((k) => {
     const p = lookup(k);
-    return p?.status === "ok" ? [[k, p.value]] : [];
+    return p?.status === "ok" ? [[k, stable(k, p.value)]] : [];
   });
 
   return {
@@ -334,14 +342,13 @@ export async function collectReceipt(): Promise<Collected> {
       hasWindowChrome: "chrome" in window,
       plugins: nav.plugins?.length ?? 0,
       outerSize: [window.outerWidth, window.outerHeight],
+      touchPoints: nav.maxTouchPoints ?? 0,
       languages: nav.languages?.length ?? 0,
       notificationMismatch: notification.status === "ok" ? notification.value : null,
     },
   };
 }
 
-// Flatten probes for the JSON view: plain value when ok, the status word
-// otherwise, and a visible marker when a privacy feature added noise.
 export function displayReceipt(receipt: Receipt): Record<string, Record<string, unknown>> {
   return Object.fromEntries(
     Object.entries(receipt).map(([group, probes]) => [

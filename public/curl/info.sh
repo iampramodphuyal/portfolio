@@ -19,8 +19,12 @@ colorize_lines() {
 # the opening of CARD_BIO_L1 without duplicating its text here — falls back
 # to the unmodified bio when unset (local runs, or location unavailable).
 BIO_L1="$CARD_BIO_L1"
+# Prefix/suffix trims, not ${var/pat/rep}: bash 5.2's patsub_replacement
+# would turn any "&" in the city into the matched "Hi, ".
 if [ -n "$VISITOR_LOCATION" ]; then
-  BIO_L1="${CARD_BIO_L1/Hi, /Hi, visitor from ${VISITOR_LOCATION}, }"
+  case "$CARD_BIO_L1" in
+    *"Hi, "*) BIO_L1="${CARD_BIO_L1%%Hi, *}Hi, visitor from ${VISITOR_LOCATION}, ${CARD_BIO_L1#*Hi, }" ;;
+  esac
 fi
 
 # The location clause can push this line past a typical terminal's width.

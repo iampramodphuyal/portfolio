@@ -34,6 +34,10 @@ async function webrtc(serverIp: string | null): Promise<unknown> {
   }
   const hosts = [...host];
   const publics = [...pub];
+  // Dual-stack visitors can reach us over IPv6 and STUN over IPv4: only a
+  // same-family address can confirm or contradict the server's view.
+  const family = (ip: string) => (ip.includes(":") ? 6 : 4);
+  const comparable = serverIp ? publics.filter((p) => family(p) === family(serverIp)) : [];
   return {
     localIp: hosts.length === 0
       ? "not exposed"
@@ -41,7 +45,7 @@ async function webrtc(serverIp: string | null): Promise<unknown> {
         ? "masked (mDNS)"
         : hosts,
     publicIp: publics.length ? publics : "not exposed",
-    matchesServerIp: serverIp && publics.length ? publics.includes(serverIp) : "n/a",
+    matchesServerIp: serverIp && comparable.length ? comparable.includes(serverIp) : "n/a",
   };
 }
 

@@ -14,6 +14,7 @@ const human: BotInputs = {
   hasWindowChrome: true,
   plugins: 5,
   outerSize: [1440, 900],
+  touchPoints: 0,
   languages: 2,
   notificationMismatch: false,
 };
@@ -69,5 +70,12 @@ test("botVerdict: Android WebView (Version/4.0 + Chrome/) is not a UA mismatch",
     plugins: 0,
   });
   assert.equal(v.tells.uaDataMismatch, "clear");
+  assert.equal(v.verdict, "human-ish");
+});
+
+test("botVerdict: Android 'Desktop site' mode (desktop UA, touch, no plugins) isn't suspicious", () => {
+  const desktopMode = chrome.replace("Macintosh; Intel Mac OS X 10_15_7", "X11; Linux x86_64");
+  const v = botVerdict({ ...human, userAgent: desktopMode, serverUa: desktopMode, plugins: 0, touchPoints: 5 });
+  assert.equal(v.tells.noPlugins, "n/a");
   assert.equal(v.verdict, "human-ish");
 });

@@ -19,6 +19,7 @@ export function Greeting() {
   const [fingerprint, setFingerprint] = useState<Collected | null>(null);
   const [deep, setDeep] = useState<DeepScan>({ state: "idle" });
   const [showRaw, setShowRaw] = useState(false);
+  const [probesFailed, setProbesFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -53,7 +54,9 @@ export function Greeting() {
             .then((result) => {
               if (!cancelled) setFingerprint(result);
             })
-            .catch(() => {});
+            .catch(() => {
+              if (!cancelled) setProbesFailed(true);
+            });
         },
         { timeout: 2000 },
       );
@@ -131,7 +134,9 @@ export function Greeting() {
       )}
       <p className="mt-2 min-h-[1rem] text-zinc-700">
         Device fingerprint:{" "}
-        <span className="font-mono text-zinc-500">{fingerprint?.id ?? "…"}</span>
+        <span className="font-mono text-zinc-500">
+          {fingerprint?.id ?? (probesFailed ? "unavailable" : "…")}
+        </span>
         {fingerprint && (
           <>
             {" · "}

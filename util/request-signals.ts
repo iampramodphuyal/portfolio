@@ -18,7 +18,7 @@ export function clientIp(headers: Headers): string | null {
 // values straight through — validate shape so a spoofed header can't carry
 // arbitrary text into the receipt.
 function coord(value: string | null): number | null {
-  const n = value === null ? NaN : Number(value);
+  const n = value === null || value.trim() === "" ? NaN : Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
