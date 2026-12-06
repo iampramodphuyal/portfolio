@@ -24,7 +24,8 @@ const state = (fired: boolean | null): TellState => (fired === null ? "n/a" : fi
 // Brand + major only: Chrome freezes the rest of its UA string, so finer
 // comparisons would flag every real Chrome user.
 function majorOf(ua: string): string | null {
-  return ua.match(/(?:Chrome|Firefox|Version)\/(\d+)/)?.[1] ?? null;
+  // Chrome/ first: Android WebView UAs also carry a "Version/4.0" token.
+  return (ua.match(/Chrome\/(\d+)/) ?? ua.match(/(?:Firefox|Version)\/(\d+)/))?.[1] ?? null;
 }
 
 export function botVerdict(i: BotInputs): Verdict {

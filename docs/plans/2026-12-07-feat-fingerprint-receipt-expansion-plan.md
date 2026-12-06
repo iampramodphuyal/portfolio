@@ -150,6 +150,8 @@ Left out on purpose: `doNotTrack` (deprecated) and the contents of `navigator.pl
 - There's no separate 1.2s global deadline. The async probes run concurrently, each with a 1s timeout, which bounds the total.
 - The deep-scan font list is about 220 names, not 500.
 - Manual cross-browser pass (Safari, Firefox, iOS, Android) and the JA4 format check still need a real preview deploy.
+- Verified so far: desktop Chrome only. The ID is stable across a reload; the modal groups, server view and verdict (`human-ish`) render; all four deep-scan probes return. Not yet exercised: the `looks automated` path in a real browser, the hidden-tab deferred start, and the Safari `requestIdleCallback` fallback.
+- The route-level hostile-UA test mostly passes because `parseUa` drops everything after the version. The real guard is the `terminalSafe` unit test.
 
 ## Implementation phases
 
@@ -177,14 +179,15 @@ Left out on purpose: `doNotTrack` (deprecated) and the contents of `navigator.pl
   - the same check for hostile wttr.in-style weather text through `terminalSafe`
   - a missing Accept-Language header; `site.title` still renders
 - [x] `test/fingerprint.test.ts`: a few asserts on `botVerdict` (strong → automated, weak tells `n/a` off desktop Chromium, null server → mismatch `n/a`), `hashId` stability, and `terminalSafe` keeping "São Paulo" intact.
-- [x] `pnpm test` and `pnpm typecheck`; a manual pass in Chrome, Safari, Firefox, iOS and Android.
+- [x] `pnpm test` and `pnpm typecheck` (19 passing), plus a manual pass in desktop Chrome.
+- [ ] Manual pass in Safari, Firefox, iOS and Android, and a real headless run that shows `looks automated` (the Playwright session reported `webdriver: false`).
 - [x] Update the modal disclaimer: browser signals are computed locally; the server looks up your IP's ISP (ipwho.is) and weather (wttr.in) and stores nothing; the deep scan contacts Google STUN.
 
 ## Acceptance criteria
 
 - [x] No new dependencies in `package.json`.
-- [x] The greeting text renders before the probes. The ID shows within 1.2s of first paint on a mid-range phone, with no long task over 50ms.
-- [x] The ID is stable across reloads, including backgrounded tabs, in Chrome and Firefox. In Safari 26 and Brave, noised probes are labelled and left out of the ID.
+- [ ] The greeting text renders before the probes. The ID shows within 1.2s of first paint on a mid-range phone, with no long task over 50ms.
+- [ ] The ID is stable across reloads, including backgrounded tabs, in Chrome and Firefox. In Safari 26 and Brave, noised probes are labelled and left out of the ID.
 - [x] The deep scan never changes the ID and never prompts without a click. No coordinates appear in the copyable JSON.
 - [x] Unsupported APIs show `unsupported`, never an error.
 - [x] The curl card grows by at most 2 lines. No `VISITOR_*` value can put an escape sequence into the terminal. Bash receives an env allowlist only.

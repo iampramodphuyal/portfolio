@@ -19,7 +19,8 @@ async function webrtc(serverIp: string | null): Promise<unknown> {
           resolve();
           return;
         }
-        const addr = e.candidate.address ?? e.candidate.candidate.split(" ")[4];
+        // IPv6 srflx can arrive bracketed; x-forwarded-for never is.
+        const addr = (e.candidate.address ?? e.candidate.candidate.split(" ")[4])?.replace(/^\[|\]$/g, "");
         if (!addr) return;
         if (e.candidate.type === "srflx") pub.add(addr);
         else if (e.candidate.type === "host") host.add(addr);

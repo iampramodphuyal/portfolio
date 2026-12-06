@@ -56,3 +56,18 @@ test("hashId is stable and 8 hex chars", () => {
   assert.notEqual(hashId("same"), hashId("diff"));
   assert.match(hashId("x"), /^[0-9a-f]{8}$/);
 });
+
+test("botVerdict: Android WebView (Version/4.0 + Chrome/) is not a UA mismatch", () => {
+  const webview =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Mobile Safari/537.36 Instagram 300.0";
+  const v = botVerdict({
+    ...human,
+    userAgent: webview,
+    serverUa: webview,
+    uaBrands: [{ brand: "Chromium", version: "131" }],
+    hasWindowChrome: false,
+    plugins: 0,
+  });
+  assert.equal(v.tells.uaDataMismatch, "clear");
+  assert.equal(v.verdict, "human-ish");
+});
