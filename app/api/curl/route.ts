@@ -5,6 +5,7 @@ import { execFileSync } from "child_process";
 import path from "path";
 import { resolveGeo } from "@/util/geo";
 import { localClock, timezoneAbbr, sentenceCase, timeFragment } from "@/util/greeting-copy";
+import { parseUa, readRequestSignals, terminalSafe } from "@/util/request-signals";
 
 // Same dynamic content as the browser greeting widget (time, weather, the
 // time-of-day witty remark) — composed as one line for info.sh to weave
@@ -24,22 +25,36 @@ function visitorStat(geo: Awaited<ReturnType<typeof resolveGeo>>): string {
   return `${statParts.join(" · ")} — ${text}. ${emoji}`;
 }
 
+// What the server can tell from headers alone — curl has no JS to probe.
+function visitorReceipt(headers: Headers): string {
+  const { userAgent, ja4 } = readRequestSignals(headers);
+  if (!userAgent) return "";
+  const { tool, version } = parseUa(terminalSafe(userAgent, { ascii: true, max: 40 }));
+  const parts = [`you: ${version ? `${tool}/${version}` : tool}`];
+  if (ja4) parts.push(`tls ja4 ${ja4.slice(0, 10)}…`);
+  parts.push("bot check: automated, and proud of it.");
+  return terminalSafe(parts.join(" · "));
+}
+
 export async function GET(request: Request) {
   try {
     const geo = await resolveGeo(request.headers);
     const cwd = process.cwd();
     const output = execFileSync("bash", ["card.sh"], {
       cwd,
+      // Allowlist, not ...process.env: bash renders visitor-controlled text,
+      // so it gets nothing it doesn't need (no deployment secrets).
       env: {
-        ...process.env,
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        NODE_ENV: process.env.NODE_ENV,
         SCRIPT_DIR: path.join(cwd, "public/curl"),
-        // Consumed by info.sh to personalize the bio section. Both are
-        // plain env vars (not shell-interpolated), and info.sh only ever
-        // references them inside quoted parameter expansions — never
-        // eval'd — so neither can be used for command injection.
-        VISITOR_LOCATION: geo.city ?? "",
-        VISITOR_STAT: geo.timezone ? visitorStat(geo) : "",
+        // Consumed by info.sh, which prints them with `echo -e` — hence
+        // terminalSafe on every one (city and weather come from third
+        // parties, the receipt from request headers).
+        VISITOR_LOCATION: terminalSafe(geo.city ?? "", { max: 60 }),
+        VISITOR_STAT: geo.timezone ? terminalSafe(visitorStat(geo)) : "",
         VISITOR_SAMPLE: geo.sample ? "1" : "",
+        VISITOR_RECEIPT: visitorReceipt(request.headers),
       },
       encoding: "utf-8",
       timeout: 5000,

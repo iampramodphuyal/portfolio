@@ -105,3 +105,18 @@ test("every browser page has a curl counterpart", () => {
     assert.ok(isCurlRoute(probe), `page ${page} has no curl counterpart`);
   }
 });
+
+test("GET /api/curl receipt can't smuggle escapes into the terminal", async () => {
+  const hostile = "curl/8.7.1 \\033[31mred \\e[2J \x1b[31mraw \x9bc1";
+  const res = await getCard(
+    new Request("http://localhost/", { headers: { "user-agent": hostile } }),
+  );
+  const body = await res.text();
+  assert.ok(body.includes(site.title));
+  assert.ok(body.includes("you: curl/8.7.1"));
+  const receipt = body.split("\n").find((l) => l.includes("you: curl/8.7.1"))!;
+  // The line's own color codes are fine; anything the UA injected is not.
+  const visible = receipt.replace(/\x1b\[[0-9;]*m/g, "");
+  assert.doesNotMatch(visible, /[\x1b\x9b\\]/);
+  assert.doesNotMatch(visible, /31m|2J/);
+});

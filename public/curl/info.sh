@@ -53,6 +53,14 @@ if [ -n "$STAT_LINE" ]; then
   echo -e "\n${STAT_LINE}${C_DEFAULT}"
 fi
 
+# VISITOR_RECEIPT: header-only device receipt, capped at 124 chars upstream
+# so it folds to at most two lines here.
+if [ -n "$VISITOR_RECEIPT" ]; then
+  RECEIPT_LINE=$(printf '%s' "$VISITOR_RECEIPT" | fold -s -w 62 | colorize_lines "$C_GRAY")
+  [ -z "$STAT_LINE" ] && echo
+  echo -e "${RECEIPT_LINE}${C_DEFAULT}"
+fi
+
 # VISITOR_SAMPLE (set when resolveGeo() had no real headers to read, i.e.
 # local `next dev`) marks the location/time/weather above as sample data —
 # mirrors the browser greeting widget's own disclosure, so `curl localhost`

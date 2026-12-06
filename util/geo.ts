@@ -3,6 +3,8 @@
 // which calls resolveGeo() here so the visitor's IP never leaves our server
 // for the third-party ISP lookup.
 
+import { clientIp } from "@/util/request-signals";
+
 export type GeoInfo = {
   city: string | null;
   country: string | null;
@@ -84,8 +86,7 @@ export async function resolveGeo(
   const country = headers.get("x-vercel-ip-country") ?? null;
   const timezone = headers.get("x-vercel-ip-timezone") ?? devZone;
 
-  const forwardedFor = headers.get("x-forwarded-for");
-  const detectedIp = forwardedFor?.split(",")[0]?.trim() || headers.get("x-real-ip");
+  const detectedIp = clientIp(headers);
   // ponytail: Next's local dev proxy reports the loopback address, which
   // isn't geolocatable — treat it as absent so the dev fallback below kicks in.
   const isLoopback = detectedIp === "::1" || detectedIp === "127.0.0.1";
