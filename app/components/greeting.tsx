@@ -4,76 +4,89 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { GeoInfo } from "@/util/geo";
+import type { RequestSignals } from "@/util/request-signals";
+import type { Collected } from "@/util/fingerprint";
+import { botVerdict } from "@/util/bot-verdict";
 import { timezoneAbbr, sentenceCase, timeFragment } from "@/util/greeting-copy";
 
-type Signals = Record<string, string | number | null>;
-
-function collectSignals(): Signals {
-  let gpu: string | null = null;
-  try {
-    const canvas = document.createElement("canvas");
-    const gl = (canvas.getContext("webgl") ??
-      canvas.getContext("experimental-webgl")) as WebGLRenderingContext | null;
-    const ext = gl?.getExtension("WEBGL_debug_renderer_info");
-    gpu = ext ? (gl!.getParameter(ext.UNMASKED_RENDERER_WEBGL) as string) : null;
-  } catch {
-    gpu = null;
-  }
-
-  return {
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    language: navigator.language,
-    screen: `${window.screen.width}x${window.screen.height}`,
-    pixelRatio: window.devicePixelRatio,
-    colorDepth: window.screen.colorDepth,
-    cores: navigator.hardwareConcurrency ?? null,
-    platform: navigator.platform || null,
-    gpu,
-  };
-}
-
-async function hashSignals(signals: Signals): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(signals));
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 8);
-}
+type GeoResponse = GeoInfo & { server?: RequestSignals };
+type DeepScan = { state: "idle" | "running" | "done"; results?: Record<string, unknown> };
 
 export function Greeting() {
   const [now, setNow] = useState<Date | null>(null);
-  const [geo, setGeo] = useState<GeoInfo | null>(null);
-  const [fingerprint, setFingerprint] = useState<{ id: string; signals: Signals } | null>(null);
+  const [geoData, setGeoData] = useState<GeoResponse | null>(null);
+  const [geoSettled, setGeoSettled] = useState(false);
+  const [fingerprint, setFingerprint] = useState<Collected | null>(null);
+  const [deep, setDeep] = useState<DeepScan>({ state: "idle" });
   const [showRaw, setShowRaw] = useState(false);
 
   useEffect(() => {
+    let cancelled = false;
     setNow(new Date());
     const tick = setInterval(() => setNow(new Date()), 30_000);
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 4500);
     fetch("/api/geo", { signal: controller.signal })
-      .then((res) => (res.ok ? (res.json() as Promise<GeoInfo>) : null))
+      .then((res) => (res.ok ? (res.json() as Promise<GeoResponse>) : null))
       .then((data) => {
-        if (data?.city || data?.isp || data?.weather) setGeo(data);
+        if (!cancelled) setGeoData(data);
       })
       .catch(() => {})
-      .finally(() => clearTimeout(timeout));
+      .finally(() => {
+        clearTimeout(timeout);
+        if (!cancelled) setGeoSettled(true);
+      });
 
-    const signals = collectSignals();
-    hashSignals(signals)
-      .then((id) => setFingerprint({ id, signals }))
-      .catch(() => {});
+    // Probes wait for a visible tab (background tabs throttle timers and can
+    // stall audio rendering, which would make the ID flap) and an idle slot,
+    // so they never compete with the greeting's first paint.
+    let idleHandle: number | undefined;
+    const runProbes = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", runProbes);
+      const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1));
+      idleHandle = idle(
+        () => {
+          import("@/util/fingerprint")
+            .then((m) => m.collectReceipt())
+            .then((result) => {
+              if (!cancelled) setFingerprint(result);
+            })
+            .catch(() => {});
+        },
+        { timeout: 2000 },
+      );
+    };
+    document.addEventListener("visibilitychange", runProbes);
+    runProbes();
 
     return () => {
+      cancelled = true;
       clearInterval(tick);
       clearTimeout(timeout);
       controller.abort();
+      document.removeEventListener("visibilitychange", runProbes);
+      if (idleHandle !== undefined) (window.cancelIdleCallback ?? window.clearTimeout)(idleHandle);
     };
   }, []);
 
+  const startDeepScan = () => {
+    setDeep({ state: "running" });
+    import("@/util/deep-scan")
+      .then((m) => m.deepScan(geoData?.server ?? null, geoData?.sample ?? false))
+      .then((results) => setDeep({ state: "done", results }))
+      .catch(() => setDeep({ state: "done", results: { error: "deep scan failed" } }));
+  };
+
   if (!now) return null;
+
+  const geo = geoData?.city || geoData?.isp || geoData?.weather ? geoData : null;
+  const server = geoData?.server ?? null;
+  const verdict =
+    fingerprint && geoSettled
+      ? botVerdict({ ...fingerprint.bot, serverUa: server?.userAgent ?? null })
+      : null;
 
   const tzAbbr = timezoneAbbr(Intl.DateTimeFormat().resolvedOptions().timeZone, now);
   const time = now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -92,6 +105,19 @@ export function Greeting() {
     ? `Somewhere in ${geo.city}, ${text}. ${emoji}`
     : `${text.charAt(0).toUpperCase()}${text.slice(1)}. ${emoji}`;
 
+  const rawData = fingerprint && {
+    ...fingerprint.display,
+    server: server && {
+      userAgent: server.userAgent,
+      acceptLanguage: server.acceptLanguage,
+      acceptEncoding: server.acceptEncoding,
+      secChUa: server.secChUa,
+      tlsJa4: server.ja4,
+    },
+    bot: verdict ?? "waiting for server view…",
+    ...(deep.results && { deepScan: deep.results }),
+  };
+
   return (
     <div className="mt-4 text-xs text-zinc-600">
       <p className="text-zinc-400">{header}</p>
@@ -103,35 +129,49 @@ export function Greeting() {
           once this is deployed)
         </p>
       )}
-      {fingerprint && (
-        <p className="mt-2 text-zinc-700">
-          Device fingerprint: <span className="font-mono text-zinc-500">{fingerprint.id}</span>
-          {" · "}
-          {Object.keys(fingerprint.signals).length} signals collected{" "}
-          <button
-            onClick={() => setShowRaw(true)}
-            className="underline duration-200 hover:text-zinc-400"
-          >
-            view raw data
-          </button>
-        </p>
-      )}
-      {showRaw && fingerprint && (
-        <RawDataModal signals={fingerprint.signals} onClose={() => setShowRaw(false)} />
+      <p className="mt-2 min-h-[1rem] text-zinc-700">
+        Device fingerprint:{" "}
+        <span className="font-mono text-zinc-500">{fingerprint?.id ?? "…"}</span>
+        {fingerprint && (
+          <>
+            {" · "}
+            {fingerprint.signalCount} signals collected
+            {verdict && <> · bot check: {verdict.verdict}</>}
+            {fingerprint.noised && <> · privacy protections detected</>}{" "}
+            <button
+              onClick={() => setShowRaw(true)}
+              className="underline duration-200 hover:text-zinc-400"
+            >
+              view raw data
+            </button>
+          </>
+        )}
+      </p>
+      {showRaw && rawData && (
+        <RawDataModal
+          data={rawData}
+          deepState={deep.state}
+          onDeepScan={startDeepScan}
+          onClose={() => setShowRaw(false)}
+        />
       )}
     </div>
   );
 }
 
 function RawDataModal({
-  signals,
+  data,
+  deepState,
+  onDeepScan,
   onClose,
 }: {
-  signals: Signals;
+  data: Record<string, unknown>;
+  deepState: DeepScan["state"];
+  onDeepScan: () => void;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const json = JSON.stringify(signals, null, 2);
+  const json = JSON.stringify(data, null, 2);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -178,9 +218,23 @@ function RawDataModal({
         <pre className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-all text-left text-[11px] text-zinc-300">
           {json}
         </pre>
+        <div className="mt-3 border-t border-zinc-800 pt-3 text-xs text-zinc-500">
+          <button
+            onClick={onDeepScan}
+            disabled={deepState === "running"}
+            className="text-zinc-300 underline duration-200 hover:text-white disabled:no-underline disabled:opacity-50"
+          >
+            {deepState === "running" ? "scanning…" : deepState === "done" ? "run deep scan again" : "run deep scan"}
+          </button>
+          <p className="mt-1 text-[11px] text-zinc-600">
+            Contacts Google&apos;s public STUN server once to read your public IP, probes a few
+            hundred fonts, and may ask for your location (only the distance is shown).
+          </p>
+        </div>
         <p className="mt-3 border-t border-zinc-800 pt-3 text-xs text-zinc-500">
-          Nothing here touched a server to get stored — it was computed in your browser or read
-          off the connection itself. Any other site you visit could do the same and just not
+          Browser signals were computed on your device. The server only read your request
+          headers and looked up your IP&apos;s ISP (ipwho.is) and your city&apos;s weather
+          (wttr.in) — nothing is stored. Any other site you visit could do the same and just not
           mention it.
         </p>
       </div>
